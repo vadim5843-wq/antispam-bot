@@ -72,6 +72,9 @@ SPAM_PHRASES = [
     # займы и мошенничество
     "микрозайм", "займ без отказа", "кредит без отказа", "деньги в долг",
     "возврат средств", "chargeback", "обналич", "закладчик", "ищем дропов", "нужны дропы",
+    # набор «сотрудников» / шопы — типовой спам городских чатов
+    "набираем новых", "новых сотрудников", "требуются люди", "пишите лс", "пиши лс",
+    "условия в снг", "для шопа", "шоп 🛒", "требуются девушки", "требуются женщины",
     # интим
     "onlyfans", "онлифанс", "интим", "индивидуалк", "проститутк", "вебкам", "webcam",
     "девочки ждут", "горячие фото",
@@ -84,11 +87,16 @@ SPAM_PHRASES = [
 # чтобы не удалять обычные разговоры про работу.
 WORK_WORDS = (
     "работ", "подработк", "ваканси", "удаленн", "заработ", "зарабат", "доход",
-    "требу", "ищем", "набор сотрудников", "без опыта",
+    "требу", "ищем", "набор сотрудников", "сотрудник", "набираем", "без опыта",
 )
 HOOK_WORDS = (
     "в лс", "личк", "личные сообщения", "в телеграм", "в телегу",
     "ватсап", "вотсап", "whatsapp", "@",
+)
+# Для новичков порог ниже: свежий аккаунт с такими «продающими» словами = спам
+NEWBIE_WORK_WORDS = (
+    "требу", "набираем", "сотрудник", "подработк", "ваканси",
+    "удаленн", "заработ", "зарабат", "без опыта",
 )
 MONEY_RE = re.compile(
     r"\d[\d\s]*\s*(?:р\.|руб|₽|\$|€|доллар|бакс)|рублей\s*в\s*(?:день|неделю|час)",
@@ -372,7 +380,9 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     joined_at = join_times.get(key)
     is_newbie = joined_at is not None and (now - joined_at) < NEW_MEMBER_WATCH_SECONDS
 
-    if looks_like_spam(msg):
+    spam_hit = looks_like_spam(msg)
+    newbie_offer = is_newbie and any(w in norm_seen for w in NEWBIE_WORK_WORDS)
+    if spam_hit or newbie_offer:
         try:
             await msg.delete()
         except Exception as exc:
@@ -381,9 +391,10 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         deleted_stats[msg.chat_id] += 1
         spam_counts[key] += 1
         learned_hit = matched_learned(msg)
-        log.info("Удалён спам от %s (%s) в чате %s (learned=%s)",
-                 user.id, user.username, msg.chat_id, learned_hit)
-        if learned_hit or (is_newbie and BAN_NEWBIE_SPAMMER) or spam_counts[key] >= REPEAT_SPAM_BAN:
+        log.info("Удалён спам от %s (%s) в чате %s (learned=%s, newbie_offer=%s)",
+                 user.id, user.username, msg.chat_id, learned_hit, newbie_offer)
+        if (learned_hit or newbie_offer or (is_newbie and BAN_NEWBIE_SPAMMER)
+                or spam_counts[key] >= REPEAT_SPAM_BAN):
             try:
                 await msg.chat.ban_member(user.id, revoke_messages=True)
                 join_times.pop(key, None)
